@@ -32,19 +32,19 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      # 2. Configurar Python
-      - name: Configurar Python 3.11
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
-          cache: 'pip'
+      # 2. Verificar el Python instalado en el runner. Evitamos setup-python:
+      # Windows bloquea por política el setup.ps1 descargado por esa acción.
+      - name: Verificar Python del runner
+        run: |
+          python --version
+          python -c "import sys; assert sys.version_info >= (3, 11), 'Se requiere Python 3.11 o superior'"
 
       # 3. Instalar dependencias
       - name: Instalar dependencias
         run: |
-          pip install --upgrade pip
-          pip install "pandas==2.3.0" "pyarrow==23.0.0" "numpy==2.3.1"
-          pip install "requests>=2.31.0" "beautifulsoup4>=4.12.0" "openpyxl==3.1.5"
+          python -m pip install --upgrade pip
+          python -m pip install "pandas==2.3.0" "pyarrow==23.0.0" "numpy==2.3.1"
+          python -m pip install "requests>=2.31.0" "beautifulsoup4>=4.12.0" "openpyxl==3.1.5"
 
       - name: Probar defensas del pipeline
         run: python -m unittest discover -s tests -v

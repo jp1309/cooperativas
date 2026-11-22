@@ -206,6 +206,7 @@ y registrando sus resultados en GitHub Actions, pero usa un runner Windows
 propio con las etiquetas `self-hosted`, `ecuador` y `cooperativas`. La descarga
 sale asi por una conexion ecuatoriana. Si ese equipo esta apagado o sin sesion,
 el job queda en cola hasta que el runner vuelva a estar en linea.
+El runner debe tener Python 3.11 o superior disponible como `python`.
 
 El flujo mensual es:
 
