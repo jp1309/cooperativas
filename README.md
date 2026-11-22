@@ -13,9 +13,9 @@ El dashboard cuenta con 4 modulos principales: panorama del sistema, estructura 
 ## Fuente de Datos
 
 - **Origen**: Superintendencia de Economia Popular y Solidaria (SEPS) - Catalogo Unico de Cuentas
-- **Periodo cubierto**: enero 2018-junio 2026 (102 meses para balance; 78 meses para PyG/CAMEL)
+- **Periodo cubierto**: enero 2018-octubre 2026 (106 meses para balance; 82 meses para PyG/CAMEL)
 - **Instituciones**: 259 cooperativas unicas (Segmentos 1, 2, 3 y Mutualistas)
-- **Registros**: 24.2 millones (balance) + 2.36 millones (PyG) + 603K (indicadores CAMEL)
+- **Registros**: 25.1 millones (balance) + 2.52 millones (PyG) + 637K (indicadores CAMEL)
 - **Formato**: Archivos Parquet optimizados con dtypes category para memoria eficiente
 
 ### Estructura de Datos
@@ -24,10 +24,10 @@ Archivos en `master_data/`:
 
 | Archivo | Tamano | Registros | Descripcion |
 |---------|--------|-----------|-------------|
-| `balance.parquet` | 82 MB | 24.17M | Balance General (Activos, Pasivos, Patrimonio) |
-| `pyg.parquet` | 18 MB | 2.36M | Estado de Resultados con suma movil 12 meses |
-| `indicadores.parquet` | 3.7 MB | 603K | Indicadores CAMEL oficiales |
-| `agg_*.parquet` | 3.7 MB | - | Datos pre-agregados para consultas rapidas |
+| `balance.parquet` | 84.5 MB | 25.11M | Balance General (Activos, Pasivos, Patrimonio) |
+| `pyg.parquet` | 19.6 MB | 2.52M | Estado de Resultados con suma movil 12 meses |
+| `indicadores.parquet` | 3.9 MB | 637K | Indicadores CAMEL oficiales |
+| `agg_*.parquet` | 2.8 MB | - | Datos pre-agregados para consultas rapidas |
 | `metadata.json` | <1 KB | - | Metadatos de procesamiento |
 
 Columnas principales (balance):
@@ -200,6 +200,13 @@ GitHub Actions ejecuta `.github/workflows/actualizar_datos.yml` todos los dias a
 las 13:17 UTC. La frecuencia diaria es intencional: la SEPS no publica siempre
 el mismo dia del mes.
 
+Desde noviembre de 2026 la SEPS rechaza conexiones provenientes de los runners
+alojados por GitHub fuera de Ecuador. El workflow sigue viviendo, programandose
+y registrando sus resultados en GitHub Actions, pero usa un runner Windows
+propio con las etiquetas `self-hosted`, `ecuador` y `cooperativas`. La descarga
+sale asi por una conexion ecuatoriana. Si ese equipo esta apagado o sin sesion,
+el job queda en cola hasta que el runner vuelva a estar en linea.
+
 El flujo mensual es:
 
 1. Localiza en el portal SEPS el ZIP anual de Estados Financieros Mensuales.
@@ -210,6 +217,11 @@ El flujo mensual es:
    valida todas las salidas y solo entonces crea el commit en `main`.
 6. Streamlit Cloud detecta el push. Los loaders incluyen la version fisica de
    cada archivo en la clave de cache para mostrar el nuevo mes inmediatamente.
+
+El parser no presupone que cada segmento tenga una sola hoja o un solo pivot
+cache. Selecciona la hoja de Estado Financiero con la fecha mas reciente y une
+todos los caches que tengan el esquema contable requerido. Esto protege el
+Segmento 3 frente al formato dividido que la SEPS introdujo en octubre de 2026.
 
 La URL anual puede seguir siendo la misma aunque su contenido no haya avanzado.
 Por eso un HTTP 200 o una descarga completa no prueban que exista un mes nuevo;
@@ -224,12 +236,16 @@ gh run list --workflow "Actualizar datos SEPS" --repo jp1309/cooperativas --limi
 # Ejecutar bajo demanda
 gh workflow run "Actualizar datos SEPS" --repo jp1309/cooperativas
 
+# Comprobar que el runner ecuatoriano esta conectado
+gh api repos/jp1309/cooperativas/actions/runners \
+  --jq '.runners[] | {name,status,busy,labels:[.labels[].name]}'
+
 # Pruebas de las defensas
 python -m unittest discover -s tests -v
 ```
 
-El 15 de agosto de 2026 el workflow funciono y verifico el ZIP oficial, pero la
-fuente aun contenia `2026-06-30`; por eso no habia un mes legitimo que publicar.
+El 22 de noviembre de 2026 se publico el corte oficial `2026-10-31` y se migro
+la ejecucion al runner ecuatoriano por el bloqueo geografico de la SEPS.
 
 ## Notas Tecnicas
 

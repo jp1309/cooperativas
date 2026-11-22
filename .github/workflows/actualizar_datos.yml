@@ -18,8 +18,12 @@ concurrency:
 
 jobs:
   actualizar:
-    runs-on: ubuntu-latest
+    # La SEPS bloquea las conexiones originadas fuera de Ecuador. GitHub sigue
+    # orquestando el proceso, pero la descarga se ejecuta en el runner local.
+    runs-on: [self-hosted, Windows, X64, ecuador, cooperativas]
     timeout-minutes: 60
+    env:
+      PYTHONUTF8: '1'
 
     steps:
       # 1. Checkout del repositorio
@@ -49,23 +53,20 @@ jobs:
       - name: Descargar datos de la SEPS
         id: descarga
         run: |
-          FECHA_ANTERIOR=$(python -c 'import json; print(json.load(open("master_data/metadata.json"))["fecha_max"])')
-          echo "fecha_anterior=${FECHA_ANTERIOR}" >> "$GITHUB_OUTPUT"
+          $fechaAnterior = python -c "import json; print(json.load(open('master_data/metadata.json'))['fecha_max'])"
+          "fecha_anterior=$fechaAnterior" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
-          set +e
           python scripts/descargar_datos_seps.py
-          EXIT_CODE=$?
-          set -e
+          $exitCode = $LASTEXITCODE
 
-          if [ "$EXIT_CODE" -eq 0 ]; then
-            echo "datos_nuevos=true" >> "$GITHUB_OUTPUT"
-          elif [ "$EXIT_CODE" -eq 2 ]; then
-            echo "datos_nuevos=false" >> "$GITHUB_OUTPUT"
-            echo "La fuente todavía no contiene un mes nuevo. Nada que publicar."
-          else
-            echo "La descarga o validación falló con código ${EXIT_CODE}."
-            exit "$EXIT_CODE"
-          fi
+          if ($exitCode -eq 0) {
+            "datos_nuevos=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          } elseif ($exitCode -eq 2) {
+            "datos_nuevos=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+            Write-Output "La fuente todavía no contiene un mes nuevo. Nada que publicar."
+          } else {
+            throw "La descarga o validación falló con código $exitCode."
+          }
 
       # 6. Ejecutar pipeline ETL completo (solo si hubo descarga exitosa)
       - name: Procesar Balance General
@@ -98,14 +99,18 @@ jobs:
       - name: Verificar tamaño de archivos
         if: steps.descarga.outputs.datos_nuevos == 'true'
         run: |
-          echo "=== Tamaño de archivos generados ==="
-          ls -lh master_data/*.parquet master_data/metadata*.json 2>/dev/null || true
+          Write-Output "=== Tamaño de archivos generados ==="
+          Get-ChildItem master_data/*.parquet, master_data/metadata*.json |
+            Select-Object Name, @{Name='MB'; Expression={[math]::Round($_.Length / 1MB, 2)}} |
+            Format-Table -AutoSize
+
           # Alerta si balance.parquet supera 95 MB
-          SIZE=$(stat -c%s master_data/balance.parquet 2>/dev/null || echo 0)
-          LIMIT=$((95 * 1024 * 1024))
-          if [ "$SIZE" -gt "$LIMIT" ]; then
-            echo "::warning::balance.parquet supera 95 MB ($((SIZE / 1024 / 1024)) MB). Considerar compresión adicional."
-          fi
+          $size = (Get-Item master_data/balance.parquet).Length
+          $limit = 95MB
+          if ($size -gt $limit) {
+            $sizeMb = [math]::Round($size / 1MB, 1)
+            Write-Output "::warning::balance.parquet supera 95 MB ($sizeMb MB). Considerar compresión adicional."
+          }
 
       # 8. Configurar git y hacer commit + push
       - name: Configurar git
@@ -118,29 +123,17 @@ jobs:
         if: steps.descarga.outputs.datos_nuevos == 'true'
         run: |
           # Verificar si hay cambios
-          git add \
-            master_data/balance.parquet \
-            master_data/pyg.parquet \
-            master_data/indicadores.parquet \
-            master_data/agg_*.parquet \
-            master_data/metadata*.json
+          git add -- master_data/balance.parquet master_data/pyg.parquet master_data/indicadores.parquet 'master_data/agg_*.parquet' 'master_data/metadata*.json'
 
-          if git diff --cached --quiet; then
-            echo "No hay cambios en los datos. Nada que commitear."
+          git diff --cached --quiet
+          if ($LASTEXITCODE -eq 0) {
+            Write-Output "No hay cambios en los datos. Nada que commitear."
             exit 0
-          fi
+          }
 
           # Obtener fecha máxima de los datos desde metadata
-          FECHA_MAX=$(python -c "
-          import json
-          with open('master_data/metadata.json') as f:
-              m = json.load(f)
-          print(m.get('fecha_max', 'desconocida'))
-          " 2>/dev/null || echo "desconocida")
+          $fechaMax = python -c "import json; print(json.load(open('master_data/metadata.json')).get('fecha_max', 'desconocida'))"
 
-          git commit -m "Actualizar datos automáticamente a ${FECHA_MAX}
-
-          Workflow: GitHub Actions (cron mensual)
-          Fuente: Portal SEPS - Estados Financieros Mensuales"
+          git commit -m "Actualizar datos automáticamente a $fechaMax" -m "Workflow: GitHub Actions (verificación diaria desde runner en Ecuador)" -m "Fuente: Portal SEPS - Estados Financieros Mensuales"
 
           git push

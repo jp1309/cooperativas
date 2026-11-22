@@ -8,6 +8,7 @@ import pandas as pd
 import zipfile
 import json
 import io
+import re
 from pathlib import Path
 from datetime import datetime
 import warnings
@@ -89,6 +90,86 @@ def normalizar_nombre(nombre: str) -> str:
     return nombre
 
 
+def _buscar_header_y_fecha(
+    df_raw: pd.DataFrame,
+    xlsm_path: str,
+) -> tuple[int | None, pd.Timestamp | None]:
+    """Localiza el encabezado y la fecha de corte de una hoja financiera."""
+    header_row = None
+    for i, row in df_raw.iterrows():
+        if any(
+            str(v).strip().upper() == 'COD CONTABLE'
+            for v in row
+            if pd.notna(v)
+        ):
+            header_row = i
+            break
+
+    if header_row is None:
+        return None, None
+
+    fecha = None
+    for i in range(header_row):
+        for v in df_raw.iloc[i]:
+            if isinstance(v, datetime):
+                fecha = pd.Timestamp(v)
+                break
+            if isinstance(v, str) and re.search(r'\b20\d{2}-\d{1,2}-\d{1,2}\b', v):
+                try:
+                    fecha = pd.Timestamp(v)
+                except (TypeError, ValueError):
+                    pass
+            if fecha is not None:
+                break
+        if fecha is not None:
+            break
+
+    if fecha is None:
+        meses = {
+            'ene': 1, 'feb': 2, 'mar': 3, 'abr': 4,
+            'may': 5, 'jun': 6, 'jul': 7, 'ago': 8,
+            'sep': 9, 'oct': 10, 'nov': 11, 'dic': 12,
+        }
+        match = re.search(
+            r'_(ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)_(\d{4})',
+            xlsm_path,
+        )
+        if match:
+            fecha = pd.Timestamp(
+                int(match.group(2)),
+                meses[match.group(1)],
+                1,
+            ) + pd.offsets.MonthEnd(0)
+
+    return header_row, fecha
+
+
+def seleccionar_hoja_balance(
+    xl: pd.ExcelFile,
+    xlsm_path: str,
+) -> tuple[str, pd.DataFrame, int, pd.Timestamp] | None:
+    """Elige la hoja de balance con la fecha de corte más reciente.
+
+    Desde octubre de 2026 la SEPS divide el Segmento 3 en dos hojas
+    (enero-junio y julio-diciembre). Elegir la primera hoja deja el balance
+    varios meses atrás, por lo que se inspeccionan todas las candidatas.
+    """
+    candidatas = []
+    for hoja in xl.sheet_names:
+        if 'ESTADO' not in hoja.upper() or 'FINANCIERO' not in hoja.upper():
+            continue
+        df_raw = xl.parse(hoja, header=None)
+        header_row, fecha = _buscar_header_y_fecha(df_raw, xlsm_path)
+        if header_row is not None and fecha is not None:
+            candidatas.append((pd.Timestamp(fecha), hoja, df_raw, header_row))
+
+    if not candidatas:
+        return None
+
+    fecha, hoja, df_raw, header_row = max(candidatas, key=lambda item: item[0])
+    return hoja, df_raw, header_row, fecha
+
+
 def leer_xlsm_balance(zip_path: Path, zf: zipfile.ZipFile) -> pd.DataFrame:
     """
     Lee archivos XLSM de balance (formato nuevo desde 2026).
@@ -131,59 +212,16 @@ def leer_xlsm_balance(zip_path: Path, zf: zipfile.ZipFile) -> pd.DataFrame:
             content = f.read()
 
         xl = pd.ExcelFile(io.BytesIO(content))
-        # Buscar hoja de Estado Financiero
-        hoja = next(
-            (s for s in xl.sheet_names if 'ESTADO' in s.upper() and 'FINANCIERO' in s.upper()),
-            None
-        )
-        if hoja is None:
+        seleccion = seleccionar_hoja_balance(xl, xlsm_path)
+        if seleccion is None:
             print(f"    Sin hoja de Estado Financiero en {xlsm_path}")
             continue
+        hoja, df_raw, header_row, fecha = seleccion
 
-        df_raw = xl.parse(hoja, header=None)
-
-        # Encontrar fila del header (contiene 'COD CONTABLE')
-        header_row = None
-        for i, row in df_raw.iterrows():
-            if any(str(v).strip().upper() == 'COD CONTABLE' for v in row if pd.notna(v)):
-                header_row = i
-                break
-        if header_row is None:
-            print(f"    No se encontró header en {xlsm_path}")
-            continue
-
-        # Encontrar fecha de corte (buscar celda con datetime o '2026-' antes del header)
-        fecha = None
-        for i in range(header_row):
-            for v in df_raw.iloc[i]:
-                if isinstance(v, datetime):
-                    fecha = v
-                    break
-                if isinstance(v, str) and '2026-' in v:
-                    try:
-                        fecha = pd.to_datetime(v)
-                    except Exception:
-                        pass
-                if fecha:
-                    break
-            if fecha:
-                break
-        # Fallback: extraer del nombre de archivo (ene_2026 → 2026-01-31)
-        if fecha is None:
-            import re
-            meses = {'ene': 1, 'feb': 2, 'mar': 3, 'abr': 4, 'may': 5, 'jun': 6,
-                     'jul': 7, 'ago': 8, 'sep': 9, 'oct': 10, 'nov': 11, 'dic': 12}
-            m = re.search(r'_(ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)_(\d{4})', xlsm_path)
-            if m:
-                mes_n = meses[m.group(1)]
-                anio_n = int(m.group(2))
-                ultimo_dia = pd.Timestamp(anio_n, mes_n, 1) + pd.offsets.MonthEnd(0)
-                fecha = ultimo_dia
-        if fecha is None:
-            print(f"    No se encontró fecha en {xlsm_path}, saltando")
-            continue
-
-        print(f"    {xlsm_path.split('/')[-1]}: fecha={pd.Timestamp(fecha).strftime('%Y-%m-%d')}, segmento={segmento}")
+        print(
+            f"    {xlsm_path.split('/')[-1]}: hoja={hoja}, "
+            f"fecha={fecha.strftime('%Y-%m-%d')}, segmento={segmento}"
+        )
 
         # Extraer datos usando el header encontrado
         df_raw.columns = df_raw.iloc[header_row]

@@ -115,42 +115,88 @@ def parsear_cache_records(zip_file: zipfile.ZipFile, cache_records_path: str,
     return pd.DataFrame(registros)
 
 
-def encontrar_cache_balance(zip_file: zipfile.ZipFile) -> Tuple[str, str]:
-    """Encuentra el cache que contiene datos de balance/PyG (el más grande)."""
+def encontrar_caches_balance(
+    zip_file: zipfile.ZipFile,
+) -> List[Tuple[str, str]]:
+    """Encuentra todos los caches con el esquema contable de Balance/PyG.
+
+    El tamaño dejó de ser un identificador suficiente cuando la SEPS dividió
+    el Segmento 3 de octubre de 2026 en dos caches: enero-junio y
+    julio-diciembre. Ambos deben consolidarse para no perder meses.
+    """
+    campos_requeridos = {
+        'SEGMENTO',
+        'NUM_RUC',
+        'NOM_RAZON_SOCIAL',
+        'FECHA',
+        'NOMBRE_CUENTA',
+        'CODIGO_CONTABLE',
+        'VALOR',
+    }
     caches = []
     for name in zip_file.namelist():
         if 'pivotCacheRecords' in name and name.endswith('.xml'):
-            info = zip_file.getinfo(name)
-            caches.append((name, info.file_size))
+            cache_num = re.search(r'pivotCacheRecords(\d+)\.xml', name)
+            if not cache_num:
+                continue
+            def_path = (
+                'xl/pivotCache/pivotCacheDefinition'
+                f'{cache_num.group(1)}.xml'
+            )
+            if def_path not in zip_file.namelist():
+                continue
+            field_names, _ = extraer_lookup_tables(zip_file, def_path)
+            if campos_requeridos.issubset(field_names):
+                caches.append((def_path, name))
 
-    if not caches:
-        return None, None
-
-    # El cache más grande generalmente contiene los datos de balance
-    caches.sort(key=lambda x: x[1], reverse=True)
-    records_path = caches[0][0]
-
-    # Encontrar la definición correspondiente
-    cache_num = re.search(r'pivotCacheRecords(\d+)\.xml', records_path)
-    if cache_num:
-        def_path = f'xl/pivotCache/pivotCacheDefinition{cache_num.group(1)}.xml'
-        return def_path, records_path
-
-    return None, None
+    return sorted(caches, key=lambda item: item[1])
 
 
 def procesar_xlsm_desde_bytes(xlsm_data: bytes, segmento: str) -> pd.DataFrame:
     """Procesa un archivo XLSM desde bytes en memoria (sin extraer a disco)."""
     try:
         with zipfile.ZipFile(io.BytesIO(xlsm_data), 'r') as z:
-            def_path, records_path = encontrar_cache_balance(z)
+            caches = encontrar_caches_balance(z)
 
-            if not def_path or not records_path:
+            if not caches:
                 print(f"    [!] No se encontro cache de datos")
                 return pd.DataFrame()
 
-            field_names, field_values = extraer_lookup_tables(z, def_path)
-            df = parsear_cache_records(z, records_path, field_names, field_values)
+            dataframes = []
+            for def_path, records_path in caches:
+                field_names, field_values = extraer_lookup_tables(z, def_path)
+                df_cache = parsear_cache_records(
+                    z,
+                    records_path,
+                    field_names,
+                    field_values,
+                )
+                if not df_cache.empty:
+                    dataframes.append(df_cache)
+
+            if not dataframes:
+                print(f"    [!] Caches de datos vacios")
+                return pd.DataFrame()
+
+            df = pd.concat(dataframes, ignore_index=True)
+
+            columnas_clave = [
+                'SEGMENTO',
+                'NUM_RUC',
+                'NOM_RAZON_SOCIAL',
+                'FECHA',
+                'NOMBRE_CUENTA',
+                'CODIGO_CONTABLE',
+                'VALOR',
+            ]
+            antes = len(df)
+            df = df.drop_duplicates(subset=columnas_clave, ignore_index=True)
+            duplicados = antes - len(df)
+            if duplicados:
+                print(
+                    f"    [i] {duplicados:,} registros duplicados entre "
+                    "caches fueron eliminados"
+                )
 
             if df.empty:
                 print(f"    [!] Cache vacio")
@@ -159,7 +205,10 @@ def procesar_xlsm_desde_bytes(xlsm_data: bytes, segmento: str) -> pd.DataFrame:
             if 'SEGMENTO' not in df.columns or df['SEGMENTO'].isna().all():
                 df['SEGMENTO'] = segmento
 
-            print(f"    [OK] {len(df):,} registros")
+            print(
+                f"    [OK] {len(df):,} registros "
+                f"desde {len(dataframes)} cache(s) contables"
+            )
             return df
 
     except Exception as e:

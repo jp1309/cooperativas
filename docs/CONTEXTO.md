@@ -43,9 +43,9 @@ cooperativas/
 │   └── workflows/
 │       └── actualizar_datos.yml        # GitHub Actions: verificación diaria, ETL mensual
 ├── master_data/
-│   ├── balance.parquet                 # 82 MB, 24.17M registros (sin ruc/nivel)
-│   ├── pyg.parquet                     # 18 MB, PyG incremental con valor_12m
-│   ├── indicadores.parquet             # 3.7 MB, indicadores CAMEL oficiales
+│   ├── balance.parquet                 # 84.5 MB, 25.11M registros (sin ruc/nivel)
+│   ├── pyg.parquet                     # 19.6 MB, PyG incremental con valor_12m
+│   ├── indicadores.parquet             # 3.9 MB, indicadores CAMEL oficiales
 │   ├── indicadores_raw.parquet         # Staging temporal ignorado por git
 │   ├── agg_metricas_sistema.parquet    # 30 KB - KPIs rápidos
 │   ├── agg_ranking_cooperativas.parquet # 1.4 MB - Rankings y treemaps
@@ -66,28 +66,28 @@ cooperativas/
 
 ### Datos procesados
 
-#### balance.parquet (82 MB disco → ~500 MB RAM)
-- 24,169,638 registros (incluye junio 2026)
+#### balance.parquet (84.5 MB disco → ~500 MB RAM)
+- 25,108,382 registros (incluye octubre 2026)
 - 259 cooperativas únicas
 - Columnas: fecha, segmento, cooperativa, codigo, cuenta, valor (todas category excepto fecha/valor)
 - Segmentos: SEGMENTO 1, SEGMENTO 2, SEGMENTO 3, SEGMENTO 1 MUTUALISTA
-- Período: Enero 2018 - Junio 2026 (102 meses)
+- Período: Enero 2018 - Octubre 2026 (106 meses)
 - **Sin columnas ruc ni nivel** (eliminadas para reducir memoria, no usadas por UI)
 - Nombres de mutualistas unificados retroactivamente a `Mutualista X` en toda la historia
 
-#### pyg.parquet (18 MB disco)
-- 2,359,861 registros
+#### pyg.parquet (19.6 MB disco)
+- 2,515,756 registros
 - 242 cooperativas únicas (normalizado LTDA)
 - Columnas: fecha, segmento, cooperativa, codigo, cuenta, valor_acumulado, valor_mes, valor_12m (todas category excepto fecha/valores)
-- Período: Enero 2020 - Junio 2026 (78 meses)
-- 77.4% de registros con valor_12m válido
+- Período: Enero 2020 - Octubre 2026 (82 meses)
+- 78.8% de registros con valor_12m válido
 - **Sin columna ruc** (eliminada para reducir memoria, no usada por UI)
 
 #### indicadores.parquet
-- 603,312 registros
+- 637,219 registros
 - 231 cooperativas únicas
 - **37 indicadores CAMEL oficiales en 7 categorías**
-- Período: Enero 2020 - Junio 2026
+- Período: Enero 2020 - Octubre 2026
 - Segmentos: SEGMENTO 1, SEGMENTO 2, SEGMENTO 3, SEGMENTO 1 MUTUALISTA
 - **Valores como ratios (0-1)**, multiplicar por 100 para porcentaje
 - Schema: cooperativa, segmento, fecha, codigo, indicador, valor, categoria
@@ -299,8 +299,9 @@ Optimizaciones aplicadas:
 **Lectura de XLSM (2026+)**: Función `leer_xlsm_balance()` en `procesar_balance_cooperativas.py`:
 - Un archivo XLSM por segmento (Segmento 1, Segmento 2, Segmento 3, Mutualistas)
 - Ignora CONAFIPS y FINANCOOP (no son cooperativas de ahorro y crédito)
-- Busca la hoja con "ESTADO" y "FINANCIERO" en el nombre
-- Localiza fila header con "COD CONTABLE"
+- Inspecciona todas las hojas cuyo nombre contiene "ESTADO" y "FINANCIERO"
+- Localiza la fila header con "COD CONTABLE" y la fecha de cada hoja
+- Elige la hoja con la fecha mas reciente; no presupone que exista una sola hoja
 - Extrae fecha de celda datetime antes del header (fallback: parsea nombre de archivo `_ene_2026`)
 - Aplica `melt()` para convertir formato ancho (cooperativas=columnas) a largo (una fila por cooperativa+cuenta)
 - Requiere `openpyxl` instalado
@@ -315,6 +316,12 @@ Optimizaciones aplicadas:
 - Las funciones `extraer_lookup_tables()` y `parsear_cache_records()` parsean el XML de pivot cache
 - Los campos de indicadores usan prefijo `I{número}_` (ej: `I28_ROE`, `I5_Moros_carte`)
 - Las filas `VT_TOTAL` del cache son totales del sistema y se excluyen
+
+### Extracción de Balance/PyG desde pivot caches
+- `procesar_indicadores.py` identifica los caches por sus campos contables, no por tamaño ni por número fijo.
+- Conserva y concatena **todos** los caches que cumplen el esquema requerido. En octubre de 2026 la SEPS dividió el Segmento 3 en un cache enero-junio y otro julio-octubre; elegir solo el cache mayor eliminaba los meses recientes.
+- Deduplica por la clave contable completa después de unirlos, para que dos caches solapados no dupliquen montos.
+- Las pruebas en `tests/test_actualizacion.py` cubren la selección de la hoja financiera más reciente y la conservación de múltiples caches válidos.
 
 ### Constantes CAMEL en indicator_mapping.py
 - `GRUPOS_INDICADORES`: 7 categorías CAMEL con 37 códigos para selectores de UI
@@ -353,12 +360,40 @@ El script busca enlaces con `download_id` en la sección "Estados Financieros Me
 ### 4. Streamlit Cloud debe apuntar a `main`
 Verificar en https://share.streamlit.io que la app apunte al branch `main` del repo `jp1309/cooperativas`.
 
+### 5. Runner ecuatoriano debe estar conectado
+La SEPS bloquea las conexiones de los runners hospedados por GitHub fuera de Ecuador. El job usa:
+
+```yaml
+runs-on: [self-hosted, Windows, X64, ecuador, cooperativas]
+```
+
+Runner registrado: `HP-Ecuador-Cooperativas`. En este equipo está instalado en
+`C:\Users\HP\actions-runner-cooperativas` y arranca al iniciar sesión mediante
+la tarea programada `GitHub Actions Runner - Cooperativas`.
+
+```powershell
+# Estado remoto
+gh api repos/jp1309/cooperativas/actions/runners `
+  --jq '.runners[] | {name,status,busy,labels:[.labels[].name]}'
+
+# Estado e inicio local
+Get-ScheduledTask -TaskName 'GitHub Actions Runner - Cooperativas'
+Start-ScheduledTask -TaskName 'GitHub Actions Runner - Cooperativas'
+```
+
+La programación, los logs, los permisos y el commit siguen controlados por
+GitHub Actions. Solo la ejecución y la salida a Internet ocurren en Ecuador.
+Como no se instaló como servicio (la sesión no tenía privilegios de
+administrador), el usuario de Windows debe haber iniciado sesión. Si el equipo
+está apagado, el workflow queda en cola y continúa cuando el runner vuelve.
+
 ## Troubleshooting de automatización
 
 ### El workflow no se ejecuta automáticamente
 1. Verificar que el branch default sea `main` (ver arriba)
 2. Verificar que `.github/workflows/actualizar_datos.yml` exista en `main`
 3. Revisar en https://github.com/jp1309/cooperativas/actions si el workflow aparece
+4. Si el job queda en `queued`, verificar que `HP-Ecuador-Cooperativas` esté `online`
 
 ### Error: "Permission denied" en git push
 - Verificar que el workflow tenga `permissions: contents: write`
@@ -368,6 +403,7 @@ Verificar en https://share.streamlit.io que la app apunte al branch `main` del r
   a las 13:17 UTC y termina como no-op cuando el mes interno no avanzó.
 - Verificar si el ZIP descargado contiene el mes nuevo revisando logs en GitHub Actions
 - El script descarga el ZIP del año completo; si la SEPS no incluyó el mes nuevo, los datos no cambian
+- Si el log muestra `ConnectTimeout` antes de iniciar la descarga, confirmar que el job se ejecutó en el runner `HP-Ecuador-Cooperativas` y no en infraestructura hospedada fuera de Ecuador
 
 ### Ejecutar manualmente desde CLI
 ```bash
@@ -436,6 +472,23 @@ El workflow de bancos no se ejecutó durante 1 mes porque el branch default era 
 **Regla**: Siempre agregar `observed=True` en cualquier `groupby()` o `pivot_table()` que opere sobre columnas con category dtype. En este proyecto: `cooperativa`, `segmento`, `codigo`, `cuenta`.
 
 ## Historial de cambios
+
+### 2026-11-22 - Runner ecuatoriano y datos octubre 2026
+
+- **Causa del bloqueo**: los runs hospedados por GitHub fallaron repetidamente
+  al conectar con `estadisticas.seps.gob.ec`; la misma URL funcionó desde este
+  equipo con conexión ecuatoriana.
+- El workflow ahora apunta al runner propio Windows `HP-Ecuador-Cooperativas`,
+  etiquetado `ecuador,cooperativas`, y conserva en GitHub la programación diaria,
+  logs, validaciones, commits y despliegue.
+- El runner está instalado en `C:\Users\HP\actions-runner-cooperativas` y se
+  inicia con la tarea programada `GitHub Actions Runner - Cooperativas`.
+- La SEPS dividió Segmento 3: dos hojas financieras y dos caches contables. El
+  balance elige la hoja con fecha más reciente y PyG concatena todos los caches
+  válidos en vez de seleccionar solo el mayor.
+- Estado validado: Balance 25,108,382 filas (2018-01 a 2026-10), PyG 2,515,756
+  (2020-01 a 2026-10) y CAMEL 637,219 (2020-01 a 2026-10), con los cuatro
+  segmentos presentes en el último mes.
 
 ### 2026-08-15 - Eliminadas ventanas ciegas y caches obsoletas
 
