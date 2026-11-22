@@ -207,6 +207,8 @@ propio con las etiquetas `self-hosted`, `ecuador` y `cooperativas`. La descarga
 sale asi por una conexion ecuatoriana. Si ese equipo esta apagado o sin sesion,
 el job queda en cola hasta que el runner vuelva a estar en linea.
 El runner debe tener Python 3.11 o superior disponible como `python`.
+Los pasos PowerShell usan `ExecutionPolicy Bypass` solo en el proceso del job;
+no modifican la politica permanente de Windows.
 
 El flujo mensual es:
 

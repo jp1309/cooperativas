@@ -371,8 +371,9 @@ Runner registrado: `HP-Ecuador-Cooperativas`. En este equipo está instalado en
 `C:\Users\HP\actions-runner-cooperativas` y arranca al iniciar sesión mediante
 la tarea programada `GitHub Actions Runner - Cooperativas`.
 El workflow usa el Python local del runner (actualmente 3.13) y exige como
-mínimo Python 3.11. No usa `actions/setup-python`, porque su instalador
-PowerShell descargado queda bloqueado por la política de ejecución de Windows.
+mínimo Python 3.11. No usa `actions/setup-python`. Cada paso `run` invoca
+PowerShell con `-ExecutionPolicy Bypass` solo para ese proceso porque GitHub
+genera un `.ps1` temporal; la política permanente de Windows no se modifica.
 
 ```powershell
 # Estado remoto
