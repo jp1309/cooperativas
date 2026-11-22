@@ -69,6 +69,8 @@ jobs:
           } elseif ($exitCode -eq 2) {
             "datos_nuevos=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
             Write-Output "La fuente todavía no contiene un mes nuevo. Nada que publicar."
+            # -File conserva el último código nativo; normalizar el no-op a éxito.
+            exit 0
           } else {
             throw "La descarga o validación falló con código $exitCode."
           }
