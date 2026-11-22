@@ -1,12 +1,8 @@
 name: Actualizar datos SEPS
 
 on:
-  # La SEPS no publica siempre el mismo día. La verificación diaria evita
-  # una ventana ciega después del día 22; si no hay un mes nuevo, termina rápido.
-  schedule:
-    - cron: '17 13 * * *'  # 08:17 de Ecuador (UTC-5), todos los días
-
-  # También permite correrlo manualmente desde GitHub → Actions
+  # Ejecución exclusivamente manual. Antes de lanzarlo, el usuario debe
+  # conectar voluntariamente la VPN que permite acceder a la SEPS.
   workflow_dispatch:
 
 permissions:

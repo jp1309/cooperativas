@@ -332,12 +332,13 @@ Optimizaciones aplicadas:
 ### Truncamiento de nombres largos
 Función `truncar_nombre(n, max_len=30)` en `4_CAMEL.py` mantiene inicio y final del nombre para diferenciar cooperativas con prefijos similares (especialmente mutualistas). Se aplica en ranking y heatmap.
 
-## Requisitos críticos para la automatización
+## Requisitos críticos para la actualización manual
 
-Estos requisitos deben cumplirse para que GitHub Actions funcione. Si alguno falla, la actualización automática se detiene silenciosamente.
+No hay cron ni tarea automática. Antes de cualquier acceso a SEPS, pedir al
+usuario que confirme que activó su VPN discrecionalmente. El asistente nunca
+debe activar, desactivar ni asumir el estado de la VPN.
 
-### 1. Branch default debe ser `main`
-GitHub Actions **solo ejecuta cron schedules desde el branch default**. Si el default se cambia a otro branch, el workflow nunca se ejecutará automáticamente.
+### 1. Branch de publicación debe ser `main`
 
 **Verificar:**
 ```bash
@@ -368,8 +369,8 @@ runs-on: [self-hosted, Windows, X64, ecuador, cooperativas]
 ```
 
 Runner registrado: `HP-Ecuador-Cooperativas`. En este equipo está instalado en
-`C:\Users\HP\actions-runner-cooperativas` y arranca al iniciar sesión mediante
-la tarea programada `GitHub Actions Runner - Cooperativas`.
+`C:\Users\HP\actions-runner-cooperativas`. No tiene tarea de inicio automático:
+debe arrancarse manualmente solo después de que el usuario confirme la VPN.
 El workflow usa el Python local del runner (actualmente 3.13) y exige como
 mínimo Python 3.11. No usa `actions/setup-python`. Cada paso `run` invoca
 PowerShell con `-ExecutionPolicy Bypass` solo para ese proceso porque GitHub
@@ -380,31 +381,31 @@ genera un `.ps1` temporal; la política permanente de Windows no se modifica.
 gh api repos/jp1309/cooperativas/actions/runners `
   --jq '.runners[] | {name,status,busy,labels:[.labels[].name]}'
 
-# Estado e inicio local
-Get-ScheduledTask -TaskName 'GitHub Actions Runner - Cooperativas'
-Start-ScheduledTask -TaskName 'GitHub Actions Runner - Cooperativas'
+# Inicio local manual y oculto, después de confirmar la VPN
+Start-Process -FilePath 'cmd.exe' `
+  -ArgumentList '/c','"C:\Users\HP\actions-runner-cooperativas\run.cmd"' `
+  -WorkingDirectory 'C:\Users\HP\actions-runner-cooperativas' `
+  -WindowStyle Hidden
 ```
 
-La programación, los logs, los permisos y el commit siguen controlados por
-GitHub Actions. Solo la ejecución y la salida a Internet ocurren en Ecuador.
-Como no se instaló como servicio (la sesión no tenía privilegios de
-administrador), el usuario de Windows debe haber iniciado sesión. Si el equipo
-está apagado, el workflow queda en cola y continúa cuando el runner vuelve.
+Los logs, permisos y commits siguen controlados por GitHub Actions. No se debe
+lanzar `workflow_dispatch` hasta que el runner esté `online` y la VPN haya sido
+confirmada por el usuario.
 
-## Troubleshooting de automatización
+## Troubleshooting de actualización manual
 
-### El workflow no se ejecuta automáticamente
-1. Verificar que el branch default sea `main` (ver arriba)
-2. Verificar que `.github/workflows/actualizar_datos.yml` exista en `main`
-3. Revisar en https://github.com/jp1309/cooperativas/actions si el workflow aparece
-4. Si el job queda en `queued`, verificar que `HP-Ecuador-Cooperativas` esté `online`
+### El workflow queda en cola
+1. Confirmar con el usuario que la VPN está activa
+2. Iniciar manualmente `HP-Ecuador-Cooperativas`
+3. Verificar que el runner aparezca `online`
+4. Confirmar que `.github/workflows/actualizar_datos.yml` exista en `main`
 
 ### Error: "Permission denied" en git push
 - Verificar que el workflow tenga `permissions: contents: write`
 
 ### Los datos no se actualizan al mes esperado
-- La SEPS publica datos con retraso variable. El workflow verifica todos los días
-  a las 13:17 UTC y termina como no-op cuando el mes interno no avanzó.
+- La SEPS publica datos con retraso variable. La comprobación solo ocurre cuando
+  el usuario solicita una actualización manual.
 - Verificar si el ZIP descargado contiene el mes nuevo revisando logs en GitHub Actions
 - El script descarga el ZIP del año completo; si la SEPS no incluyó el mes nuevo, los datos no cambian
 - Si el log muestra `ConnectTimeout` antes de iniciar la descarga, confirmar que el job se ejecutó en el runner `HP-Ecuador-Cooperativas` y no en infraestructura hospedada fuera de Ecuador
@@ -482,17 +483,21 @@ El workflow de bancos no se ejecutó durante 1 mes porque el branch default era 
 - **Causa del bloqueo**: los runs hospedados por GitHub fallaron repetidamente
   al conectar con `estadisticas.seps.gob.ec`; la misma URL funcionó desde este
   equipo con conexión ecuatoriana.
-- El workflow ahora apunta al runner propio Windows `HP-Ecuador-Cooperativas`,
-  etiquetado `ecuador,cooperativas`, y conserva en GitHub la programación diaria,
-  logs, validaciones, commits y despliegue.
-- El runner está instalado en `C:\Users\HP\actions-runner-cooperativas` y se
-  inicia con la tarea programada `GitHub Actions Runner - Cooperativas`.
+- Se registró el runner propio Windows `HP-Ecuador-Cooperativas`, etiquetado
+  `ecuador,cooperativas`, para conservar en GitHub los logs, validaciones,
+  commits y despliegue.
+- El runner está instalado en `C:\Users\HP\actions-runner-cooperativas`. La tarea
+  de inicio automático creada inicialmente fue eliminada por decisión del usuario.
 - La SEPS dividió Segmento 3: dos hojas financieras y dos caches contables. El
   balance elige la hoja con fecha más reciente y PyG concatena todos los caches
   válidos en vez de seleccionar solo el mayor.
 - Estado validado: Balance 25,108,382 filas (2018-01 a 2026-10), PyG 2,515,756
   (2020-01 a 2026-10) y CAMEL 637,219 (2020-01 a 2026-10), con los cuatro
   segmentos presentes en el último mes.
+- Decisión posterior del usuario: reside en Virginia, EE. UU., y controla la
+  VPN de forma discrecional. Se eliminó el cron y la tarea de inicio del runner.
+  Toda actualización futura requiere solicitud por chat y confirmación explícita
+  de que la VPN está activa.
 
 ### 2026-08-15 - Eliminadas ventanas ciegas y caches obsoletas
 

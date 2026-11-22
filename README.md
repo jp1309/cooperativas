@@ -194,23 +194,22 @@ La aplicacion esta desplegada en Streamlit Cloud y se actualiza automaticamente 
 - **Archivo principal**: `Inicio.py`
 - **Rama**: `main`
 
-## Actualizacion automatica
+## Actualizacion bajo demanda
 
-GitHub Actions ejecuta `.github/workflows/actualizar_datos.yml` todos los dias a
-las 13:17 UTC. La frecuencia diaria es intencional: la SEPS no publica siempre
-el mismo dia del mes.
+No existe una actualizacion programada. El proceso se ejecuta unicamente cuando
+el propietario lo solicita y confirma que ha conectado voluntariamente la VPN
+necesaria para acceder a la SEPS desde Estados Unidos.
 
 Desde noviembre de 2026 la SEPS rechaza conexiones provenientes de los runners
-alojados por GitHub fuera de Ecuador. El workflow sigue viviendo, programandose
-y registrando sus resultados en GitHub Actions, pero usa un runner Windows
+alojados por GitHub fuera de Ecuador. El workflow se conserva como
+`workflow_dispatch` manual y usa un runner Windows
 propio con las etiquetas `self-hosted`, `ecuador` y `cooperativas`. La descarga
-sale asi por una conexion ecuatoriana. Si ese equipo esta apagado o sin sesion,
-el job queda en cola hasta que el runner vuelva a estar en linea.
+solo debe iniciarse despues de activar la VPN. El runner no arranca con Windows.
 El runner debe tener Python 3.11 o superior disponible como `python`.
 Los pasos PowerShell usan `ExecutionPolicy Bypass` solo en el proceso del job;
 no modifican la politica permanente de Windows.
 
-El flujo mensual es:
+El flujo bajo demanda es:
 
 1. Localiza en el portal SEPS el ZIP anual de Estados Financieros Mensuales.
 2. Descarga a un archivo temporal con HTTPS, reintentos y `timeout`.
@@ -236,7 +235,7 @@ la fecha valida es la que se encuentra dentro de los XLSM del ZIP.
 # Ultimas ejecuciones
 gh run list --workflow "Actualizar datos SEPS" --repo jp1309/cooperativas --limit 10
 
-# Ejecutar bajo demanda
+# Ejecutar bajo demanda, solo después de confirmar que la VPN está activa
 gh workflow run "Actualizar datos SEPS" --repo jp1309/cooperativas
 
 # Comprobar que el runner ecuatoriano esta conectado
