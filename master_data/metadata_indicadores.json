@@ -1,13 +1,13 @@
 {
-  "fecha_procesamiento": "2026-11-22T17:22:26.527692",
+  "fecha_procesamiento": "2026-12-18T08:51:02.300997",
   "archivos_procesados": [
     "2026-EEFF-MEN.zip"
   ],
-  "registros_totales": 2506496,
-  "registros_pyg": 389460,
+  "registros_totales": 2755240,
+  "registros_pyg": 428110,
   "fechas": {
     "min": "2026-01-31 00:00:00",
-    "max": "2026-10-31 00:00:00"
+    "max": "2026-11-30 00:00:00"
   },
   "segmentos": [
     "SEGMENTO 1 MUTUALISTA",

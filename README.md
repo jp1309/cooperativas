@@ -13,9 +13,9 @@ El dashboard cuenta con 4 modulos principales: panorama del sistema, estructura 
 ## Fuente de Datos
 
 - **Origen**: Superintendencia de Economia Popular y Solidaria (SEPS) - Catalogo Unico de Cuentas
-- **Periodo cubierto**: enero 2018-octubre 2026 (106 meses para balance; 82 meses para PyG/CAMEL)
+- **Periodo cubierto**: enero 2018-noviembre 2026 (107 meses para balance; 83 meses para PyG/CAMEL)
 - **Instituciones**: 259 cooperativas unicas (Segmentos 1, 2, 3 y Mutualistas)
-- **Registros**: 25.1 millones (balance) + 2.52 millones (PyG) + 637K (indicadores CAMEL)
+- **Registros**: 25.34 millones (balance) + 2.55 millones (PyG) + 646K (indicadores CAMEL)
 - **Formato**: Archivos Parquet optimizados con dtypes category para memoria eficiente
 
 ### Estructura de Datos
@@ -24,9 +24,9 @@ Archivos en `master_data/`:
 
 | Archivo | Tamano | Registros | Descripcion |
 |---------|--------|-----------|-------------|
-| `balance.parquet` | 84.5 MB | 25.11M | Balance General (Activos, Pasivos, Patrimonio) |
-| `pyg.parquet` | 19.6 MB | 2.52M | Estado de Resultados con suma movil 12 meses |
-| `indicadores.parquet` | 3.9 MB | 637K | Indicadores CAMEL oficiales |
+| `balance.parquet` | 85.2 MiB | 25.34M | Balance General (Activos, Pasivos, Patrimonio) |
+| `pyg.parquet` | 19.9 MiB | 2.55M | Estado de Resultados con suma movil 12 meses |
+| `indicadores.parquet` | 4.0 MiB | 646K | Indicadores CAMEL oficiales |
 | `agg_*.parquet` | 2.8 MB | - | Datos pre-agregados para consultas rapidas |
 | `metadata.json` | <1 KB | - | Metadatos de procesamiento |
 
@@ -196,9 +196,11 @@ La aplicacion esta desplegada en Streamlit Cloud y se actualiza automaticamente 
 
 ## Actualizacion bajo demanda
 
-No existe una actualizacion programada. El proceso se ejecuta unicamente cuando
-el propietario lo solicita y confirma que ha conectado voluntariamente la VPN
-necesaria para acceder a la SEPS desde Estados Unidos.
+No existe una actualizacion programada. El proceso se ejecuta unicamente a
+solicitud del propietario. Si ya proporciono el ZIP mensual de estados
+financieros (`EEFF-MEN`), el proceso puede hacerse localmente, sin consultar
+la SEPS ni usar la VPN. Si hace falta descargar el ZIP desde la SEPS, primero
+el propietario debe confirmar que conecto la VPN.
 
 Desde noviembre de 2026 la SEPS rechaza conexiones provenientes de los runners
 alojados por GitHub fuera de Ecuador. El workflow se conserva como
@@ -211,13 +213,14 @@ no modifican la politica permanente de Windows.
 
 El flujo bajo demanda es:
 
-1. Localiza en el portal SEPS el ZIP anual de Estados Financieros Mensuales.
-2. Descarga a un archivo temporal con HTTPS, reintentos y `timeout`.
-3. Abre el ZIP y exige una fecha uniforme y los cuatro segmentos esperados.
-4. Si la fecha interna no supera la publicada, termina correctamente sin ETL ni commit.
-5. Si existe un mes nuevo, reemplaza la fuente de forma atomica, ejecuta los ETL,
+1. Usa el ZIP de Estados Financieros Mensuales entregado por el propietario o,
+   si no lo tiene, descargalo del portal de la SEPS tras confirmar la VPN.
+2. Abre el ZIP y exige una fecha uniforme y los cuatro segmentos esperados.
+   El ZIP de patrimonio tecnico (`PAT`) no es una entrada del dashboard.
+3. Si la fecha interna no supera la publicada, termina correctamente sin ETL ni commit.
+4. Si existe un mes nuevo, ejecuta los ETL,
    valida todas las salidas y solo entonces crea el commit en `main`.
-6. Streamlit Cloud detecta el push. Los loaders incluyen la version fisica de
+5. Streamlit Cloud detecta el push. Los loaders incluyen la version fisica de
    cada archivo en la clave de cache para mostrar el nuevo mes inmediatamente.
 
 El parser no presupone que cada segmento tenga una sola hoja o un solo pivot

@@ -1,6 +1,6 @@
 {
-  "fecha_procesamiento": "2026-11-22T17:20:07.123265",
-  "registros_totales": 25108382,
+  "fecha_procesamiento": "2026-12-18T08:47:26.639975",
+  "registros_totales": 25342498,
   "cooperativas": 259,
   "segmentos": [
     "SEGMENTO 1",
@@ -9,8 +9,8 @@
     "SEGMENTO 3"
   ],
   "fecha_min": "2018-01-31T00:00:00",
-  "fecha_max": "2026-10-31T00:00:00",
-  "meses": 106,
+  "fecha_max": "2026-11-30T00:00:00",
+  "meses": 107,
   "cuentas": 1563,
   "archivos_procesados": [
     "2026_EEFF-Men.zip"

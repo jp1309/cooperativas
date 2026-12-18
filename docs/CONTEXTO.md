@@ -41,11 +41,11 @@ cooperativas/
 │   └── validar_actualizacion.py         # Puerta de calidad antes del commit automático
 ├── .github/
 │   └── workflows/
-│       └── actualizar_datos.yml        # GitHub Actions: verificación diaria, ETL mensual
+│       └── actualizar_datos.yml        # GitHub Actions: ejecución manual
 ├── master_data/
-│   ├── balance.parquet                 # 84.5 MB, 25.11M registros (sin ruc/nivel)
-│   ├── pyg.parquet                     # 19.6 MB, PyG incremental con valor_12m
-│   ├── indicadores.parquet             # 3.9 MB, indicadores CAMEL oficiales
+│   ├── balance.parquet                 # 85.2 MiB, 25.34M registros (sin ruc/nivel)
+│   ├── pyg.parquet                     # 19.9 MiB, PyG incremental con valor_12m
+│   ├── indicadores.parquet             # 4.0 MiB, indicadores CAMEL oficiales
 │   ├── indicadores_raw.parquet         # Staging temporal ignorado por git
 │   ├── agg_metricas_sistema.parquet    # 30 KB - KPIs rápidos
 │   ├── agg_ranking_cooperativas.parquet # 1.4 MB - Rankings y treemaps
@@ -66,28 +66,28 @@ cooperativas/
 
 ### Datos procesados
 
-#### balance.parquet (84.5 MB disco → ~500 MB RAM)
-- 25,108,382 registros (incluye octubre 2026)
+#### balance.parquet (85.2 MiB disco → ~500 MB RAM)
+- 25,342,498 registros (incluye noviembre 2026)
 - 259 cooperativas únicas
 - Columnas: fecha, segmento, cooperativa, codigo, cuenta, valor (todas category excepto fecha/valor)
 - Segmentos: SEGMENTO 1, SEGMENTO 2, SEGMENTO 3, SEGMENTO 1 MUTUALISTA
-- Período: Enero 2018 - Octubre 2026 (106 meses)
+- Período: Enero 2018 - Noviembre 2026 (107 meses)
 - **Sin columnas ruc ni nivel** (eliminadas para reducir memoria, no usadas por UI)
 - Nombres de mutualistas unificados retroactivamente a `Mutualista X` en toda la historia
 
-#### pyg.parquet (19.6 MB disco)
-- 2,515,756 registros
+#### pyg.parquet (19.9 MiB disco)
+- 2,554,406 registros
 - 242 cooperativas únicas (normalizado LTDA)
 - Columnas: fecha, segmento, cooperativa, codigo, cuenta, valor_acumulado, valor_mes, valor_12m (todas category excepto fecha/valores)
-- Período: Enero 2020 - Octubre 2026 (82 meses)
-- 78.8% de registros con valor_12m válido
+- Período: Enero 2020 - Noviembre 2026 (83 meses)
+- 79.1% de registros con valor_12m válido
 - **Sin columna ruc** (eliminada para reducir memoria, no usada por UI)
 
 #### indicadores.parquet
-- 637,219 registros
+- 645,624 registros
 - 231 cooperativas únicas
-- **37 indicadores CAMEL oficiales en 7 categorías**
-- Período: Enero 2020 - Octubre 2026
+- **41 indicadores en el archivo, agrupados en 8 categorías**
+- Período: Enero 2020 - Noviembre 2026
 - Segmentos: SEGMENTO 1, SEGMENTO 2, SEGMENTO 3, SEGMENTO 1 MUTUALISTA
 - **Valores como ratios (0-1)**, multiplicar por 100 para porcentaje
 - Schema: cooperativa, segmento, fecha, codigo, indicador, valor, categoria
@@ -338,6 +338,11 @@ No hay cron ni tarea automática. Antes de cualquier acceso a SEPS, pedir al
 usuario que confirme que activó su VPN discrecionalmente. El asistente nunca
 debe activar, desactivar ni asumir el estado de la VPN.
 
+Si el usuario ya suministra el ZIP `EEFF-MEN`, usarlo como fuente local:
+inspeccionar el corte y los cuatro segmentos, procesar en una carpeta temporal
+y validar antes de publicar. No consultar la SEPS ni iniciar el runner para
+esta vía. El ZIP `PAT` no alimenta el dashboard.
+
 ### 1. Branch de publicación debe ser `main`
 
 **Verificar:**
@@ -477,6 +482,14 @@ El workflow de bancos no se ejecutó durante 1 mes porque el branch default era 
 **Regla**: Siempre agregar `observed=True` en cualquier `groupby()` o `pivot_table()` que opere sobre columnas con category dtype. En este proyecto: `cooperativa`, `segmento`, `codigo`, `cuenta`.
 
 ## Historial de cambios
+
+### Corte noviembre 2026 - Actualización local bajo demanda
+
+- Se usó el ZIP `2026-EEFF-MEN.zip` entregado por el propietario, sin consultar
+  la SEPS, iniciar el runner ni modificar la VPN.
+- Balance, PyG, CAMEL y agregados validados al `2026-11-30`; los tres módulos
+  contienen las mismas 205 entidades en el corte y cubren los cuatro segmentos.
+- Se conservaron todos los meses históricos. No se modificó Radar Bancario.
 
 ### 2026-11-22 - Runner ecuatoriano y datos octubre 2026
 
